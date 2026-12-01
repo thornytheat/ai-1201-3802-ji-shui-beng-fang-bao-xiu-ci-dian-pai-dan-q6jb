@@ -1,0 +1,156 @@
+{
+  "publication": "pump-opening-sheet",
+  "expected_cursor": 0,
+  "changes": [
+    {
+      "id": "pump-001",
+      "kind": "pump",
+      "op": "put",
+      "body": {
+        "label": "WG-04 Back Canal inlet pump",
+        "text": "Back Canal inlet, culvert turnout and flood barrier",
+        "scope": "west-gate",
+        "attributes": {
+          "catchments": [
+            "canal-west"
+          ],
+          "min_depth_cm": 5,
+          "max_depth_cm": 86,
+          "callout_minutes": 22,
+          "high_clearance": true,
+          "entry_gate": "service-gate-c",
+          "marker": "WG-04"
+        },
+        "terms": [
+          "inlet"
+        ]
+      }
+    },
+    {
+      "id": "pump-004",
+      "kind": "pump",
+      "op": "put",
+      "body": {
+        "label": "WG-04 Back Canal inlet pump / exception",
+        "text": "Back Canal inlet, culvert turnout and flood barrier",
+        "scope": "west-gate",
+        "attributes": {
+          "catchments": [
+            "canal-west"
+          ],
+          "min_depth_cm": 5,
+          "max_depth_cm": 86,
+          "callout_minutes": 22,
+          "high_clearance": false,
+          "entry_gate": "service-gate-c",
+          "marker": "WG-04"
+        },
+        "terms": [
+          "inlet"
+        ]
+      }
+    },
+    {
+      "id": "pump-010",
+      "kind": "pump",
+      "op": "put",
+      "body": {
+        "label": "WG-04 Back Canal inlet pump / affiliate only",
+        "text": "Back Canal inlet, culvert turnout and flood barrier",
+        "scope": "west-gate",
+        "attributes": {
+          "catchments": [
+            "canal-west"
+          ],
+          "min_depth_cm": 5,
+          "max_depth_cm": 86,
+          "callout_minutes": 22,
+          "high_clearance": true,
+          "entry_gate": "service-gate-c",
+          "marker": "WG-04"
+        },
+        "groups": [
+          "regional-supervisor"
+        ]
+      }
+    },
+    {
+      "id": "pump-018",
+      "kind": "pump",
+      "op": "put",
+      "body": {
+        "label": "WG-04 Back Canal inlet pump / next schedule",
+        "text": "Back Canal inlet, culvert turnout and flood barrier",
+        "scope": "west-gate",
+        "attributes": {
+          "catchments": [
+            "canal-west"
+          ],
+          "min_depth_cm": 5,
+          "max_depth_cm": 86,
+          "callout_minutes": 22,
+          "high_clearance": true,
+          "entry_gate": "service-gate-c",
+          "marker": "WG-04"
+        },
+        "valid_from": "2030-06-07T09:00:00Z"
+      }
+    },
+    {
+      "id": "pump-025",
+      "kind": "pump",
+      "op": "put",
+      "body": {
+        "label": "WG-04 Back Canal inlet pump / previous schedule",
+        "text": "Back Canal inlet, culvert turnout and flood barrier",
+        "scope": "west-gate",
+        "attributes": {
+          "catchments": [
+            "canal-west"
+          ],
+          "min_depth_cm": 5,
+          "max_depth_cm": 86,
+          "callout_minutes": 22,
+          "high_clearance": true,
+          "entry_gate": "service-gate-c",
+          "marker": "WG-04"
+        },
+        "valid_until": "2030-06-05T13:58:00Z"
+      }
+    },
+    {
+      "id": "pump-031",
+      "kind": "pump",
+      "op": "put",
+      "body": {
+        "label": "WG-04 Back Canal inlet pump / neighboring region",
+        "text": "Back Canal inlet, culvert turnout and flood barrier",
+        "scope": "separate-branch",
+        "attributes": {
+          "catchments": [
+            "canal-west"
+          ],
+          "min_depth_cm": 5,
+          "max_depth_cm": 86,
+          "callout_minutes": 22,
+          "high_clearance": true,
+          "entry_gate": "service-gate-c",
+          "marker": "WG-04"
+        }
+      }
+    },
+    {
+      "id": "pump-terms",
+      "kind": "alias",
+      "op": "put",
+      "body": {
+        "scope": "west-gate",
+        "target": "pump-001",
+        "terms": [
+          "ＷＧ－０４",
+          "regional designation"
+        ]
+      }
+    }
+  ]
+}
