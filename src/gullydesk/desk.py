@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from .settings import REQUEST_FIELDS
 from .flood_phrase.contracts import InputProblem, key
-from .flood_phrase.service import classified_intent, parse
+from .flood_phrase.service import classified_intent, parse, thread_request
 from .catchment_lexicon.service import Editions
 from .pump_directory.service import recall_channel_receipt, retrieve
 from .jurisdiction_gate.service import duty_review, evaluate
@@ -46,18 +46,30 @@ class Desk:
             if prior is not None:
                 return prior
 
-            candidates, metadata = retrieve(request=request, view=view, groups=principal.groups)
+            context = journal.load_thread_context(con, request, principal)
+            if context is not None:
+                effective = thread_request(request, context['terms'], context['facts'])
+            else:
+                effective = request
+            effective_terms = effective.terms
+            effective_facts = effective.facts
 
-            metadata['intent'] = classified_intent(request)
+            candidates, metadata = retrieve(request=effective, view=view, groups=principal.groups)
+
+            metadata['intent'] = classified_intent(effective)
             metadata['source_tally'] = recall_channel_receipt(candidates, view)
-            findings = evaluate(candidates, view, request, principal.groups)
-            metadata['intake_review'] = duty_review(findings, request)
-            chosen = choose(findings, request, metadata, {})
-            decision = decision_envelope(chosen, request, view, metadata)
-            decision['handover'] = review_offer(chosen, request)
+            findings = evaluate(candidates, view, effective, principal.groups)
+            metadata['intake_review'] = duty_review(findings, effective)
+            chosen = choose(findings, effective, metadata, {})
+            decision = decision_envelope(chosen, effective, view, metadata)
+            decision['handover'] = review_offer(chosen, effective)
             decision['handover_check'] = verify_handover(decision)
             decision['decision_window'] = approval_deadline(decision)
 
+            thread = journal.record_thread_turn(
+                con, request, principal, identity, decision, effective_terms, effective_facts)
+            if thread is not None:
+                decision['call_thread'] = thread
             return journal.file_receipt(con, decision, request, principal, view, payload, identity)
 
     def receipt(self, ticket, scope, principal, *, clock=None):
@@ -76,6 +88,12 @@ class Desk:
         with self.editions.connection() as con:
             view = self.editions.view(con, datetime.now(timezone.utc), scope)
             return journal.summarize(con, principal, scope, view)
+
+    def thread(self, scope, conversation, principal):
+        key(scope, 'district')
+        key(conversation, 'conversation')
+        with self.editions.connection() as con:
+            return journal.thread_history(con, scope, principal, conversation)
 
     def seed(self, data_dir):
         source = Path(data_dir) / 'pump-opening.json'

@@ -30,6 +30,6 @@ docker compose exec -T app gullydesk switch --generation 1 --cursor 2
 
 ## HTTP 入口
 
-`POST /pump/dispatch` 接收查询。读取当期回执用 `GET /pump/receipts/{identity}?scope=west-gate`。写操作 `POST /pump/publications` 和 `POST /pump/edition-switch` 需要值班凭据。设置 `.env` 的 `APP_OPERATOR_TOKEN` 及授权组 `APP_OPERATOR_GROUPS` 后重建服务，传 `Authorization: Bearer <值班凭据>`。预览样例所需业务授权组为 `pump-desk`。
+`POST /pump/dispatch` 接收查询。读取当期回执用 `GET /pump/receipts/{identity}?scope=west-gate`。同一通来电的补报在请求里带 `conversation`，系统按轮次继承已问清的地点和事实；`GET /pump/calls/{conversation}?scope=west-gate` 按轮次回读整条来电的派单和签收。写操作 `POST /pump/publications` 和 `POST /pump/edition-switch` 需要值班凭据。设置 `.env` 的 `APP_OPERATOR_TOKEN` 及授权组 `APP_OPERATOR_GROUPS` 后重建服务，传 `Authorization: Bearer <值班凭据>`。预览样例所需业务授权组为 `pump-desk`。
 
 匿名查询使用 `public` 主体，只读取公开资料。`APP_READERS_JSON` 可配置令牌到 `subject` 和 `groups` 的映射。权限由服务端映射解析。值班端可固定 `at` 回放业务，普通查询由服务端取当前时间。本地 CLI 由持有数据库文件权限的操作者使用。

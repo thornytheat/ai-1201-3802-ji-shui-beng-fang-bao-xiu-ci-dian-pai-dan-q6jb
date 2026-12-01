@@ -54,7 +54,8 @@ def create_app(database=None):
 
     @instance.exception_handler(InputProblem)
     async def invalid_input(request, error):
-        status = 404 if error.code.startswith('unknown_or_invalidated') else 422
+        not_found = error.code.startswith('unknown_or_invalidated') or error.code == 'unknown_conversation'
+        status = 404 if not_found else 422
         return JSONResponse(status_code=status, content={'reason': error.code, 'field': error.field})
 
     @instance.exception_handler(ShiftConflict)
@@ -85,6 +86,11 @@ def create_app(database=None):
     @api.get('/activity')
     def activity(scope: str, principal: Principal = Depends(current_principal), desk: Desk = Depends(get_desk)):
         return desk.activity(scope, principal)
+
+    @api.get('/calls/{conversation}')
+    def call_thread(conversation: str, scope: str, principal: Principal = Depends(current_principal),
+                    desk: Desk = Depends(get_desk)):
+        return desk.thread(scope, conversation, principal)
 
     @api.get('/publications')
     def history(auth: Principal = Depends(operator), desk: Desk = Depends(get_desk)):

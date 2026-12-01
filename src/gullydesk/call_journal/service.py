@@ -2,6 +2,7 @@ import json
 from secrets import token_hex
 from .contracts import audience_signature, input_signature, same_edition, same_principal, ticket_id
 from ..flood_phrase.contracts import InputProblem
+from ..flood_phrase.service import decode_terms, encode_terms
 from ..catchment_lexicon.contracts import ShiftConflict, serialize
 
 
@@ -16,10 +17,27 @@ CREATE INDEX IF NOT EXISTS pump_subject_receipts ON pump_receipts(scope, subject
 """
 
 
+THREAD_DDL = """
+CREATE TABLE IF NOT EXISTS pump_call_threads (
+    scope TEXT NOT NULL, subject TEXT NOT NULL, audience TEXT NOT NULL,
+    conversation TEXT NOT NULL, turn INTEGER NOT NULL, ticket TEXT NOT NULL,
+    terms TEXT NOT NULL, facts TEXT NOT NULL, crew_ids TEXT NOT NULL,
+    action TEXT NOT NULL, created TEXT NOT NULL,
+    PRIMARY KEY(scope, subject, audience, conversation, turn)
+);
+CREATE TABLE IF NOT EXISTS pump_superseded_receipts (
+    ticket TEXT PRIMARY KEY REFERENCES pump_receipts(ticket) ON DELETE CASCADE,
+    conversation TEXT NOT NULL, replaced_by TEXT NOT NULL, replaced_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS pump_thread_lookup ON pump_call_threads(scope, subject, audience, conversation, turn);
+"""
+
+
 def setup(con):
     con.executescript(LOG_DDL)
     con.executescript(OPERATIONS_DDL)
     con.executescript(FOLLOWUP_DDL)
+    con.executescript(THREAD_DDL)
 
 
 
@@ -36,6 +54,8 @@ def check_replay(con, request, principal, view, payload):
         raise ShiftConflict('receipt_identity_conflict', head=view.cursor)
     if existing['request_hash'] != input_signature(payload):
         raise ShiftConflict('request_id_reused', head=view.cursor)
+    if is_superseded(con, identity):
+        raise ShiftConflict('request_receipt_superseded', head=view.cursor)
     recorded = json.loads(existing['result'])
     if safety_changed(recorded, view) or potential_expiry(recorded, request.at):
         raise ShiftConflict('request_receipt_expired', head=view.cursor)
@@ -53,6 +73,8 @@ def file_receipt(con, evidence, request, principal, view, payload, ticket):
 
 
 def open_receipt(con, ticket, principal, view):
+    if is_superseded(con, ticket):
+        return None
     stored = look_up(con, ticket)
     if stored is not None and same_principal(stored, principal) and same_edition(stored, view):
         saved = json.loads(stored['result'])
@@ -176,3 +198,112 @@ def safety_changed(result, view):
 def potential_expiry(result, at):
     deadline = result.get('decision_window', {}).get('earliest_recheck_at')
     return deadline is not None and at.isoformat() >= deadline
+
+
+def _storable_facts(facts):
+    safe = {}
+    for name, value in facts.items():
+        safe[name] = getattr(value, 'isoformat', lambda: value)()
+    return safe
+
+
+def _restored_facts(rows):
+    from ..flood_phrase.contracts import instant
+    facts = dict(rows)
+    if 'at' in facts:
+        facts['at'] = instant(facts['at'])
+    return facts
+
+
+def thread_signature(con, scope, principal, conversation):
+    return (con.execute(
+        'SELECT scope, subject, audience, conversation FROM pump_call_threads '
+        'WHERE scope=? AND subject=? AND audience=? AND conversation=? LIMIT 1',
+        (scope, principal.subject, audience_signature(principal.groups), conversation)).fetchone())
+
+
+def load_thread_context(con, request, principal):
+    """Return the latest confirmed context of a call, or None for a new thread."""
+    if request.conversation is None:
+        return None
+    row = con.execute(
+        'SELECT * FROM pump_call_threads WHERE scope=? AND subject=? AND audience=? AND conversation=? '
+        'ORDER BY turn DESC LIMIT 1',
+        (request.scope, principal.subject, audience_signature(principal.groups),
+         request.conversation)).fetchone()
+    if row is None:
+        return None
+    return {
+        'turn': row['turn'],
+        'terms': decode_terms(json.loads(row['terms'])),
+        'facts': _restored_facts(json.loads(row['facts'])),
+        'crew_ids': tuple(json.loads(row['crew_ids'])),
+    }
+
+
+def crew_slate(decision):
+    return tuple(entry['id'] for entry in decision.get('dispatch_crews', ()))
+
+
+def record_thread_turn(con, request, principal, ticket, decision, effective_terms, effective_facts):
+    """Persist a supplementary report turn and supersede prior receipts whose crew slate changed."""
+    if request.conversation is None:
+        return None
+    audience = audience_signature(principal.groups)
+    latest = con.execute(
+        'SELECT turn, ticket, crew_ids FROM pump_call_threads '
+        'WHERE scope=? AND subject=? AND audience=? AND conversation=? ORDER BY turn DESC LIMIT 1',
+        (request.scope, principal.subject, audience, request.conversation)).fetchone()
+    turn = 1 if latest is None else latest['turn'] + 1
+    slate = list(crew_slate(decision))
+    con.execute(
+        'INSERT INTO pump_call_threads VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+        (request.scope, principal.subject, audience, request.conversation, turn, ticket,
+         serialize(encode_terms(effective_terms)), serialize(_storable_facts(effective_facts)),
+         serialize(slate), decision['action'], request.at.isoformat()))
+    superseded = []
+    if latest is not None and json.loads(latest['crew_ids']) != slate:
+        prior = con.execute(
+            'SELECT ticket, crew_ids FROM pump_call_threads WHERE scope=? AND subject=? AND audience=? '
+            'AND conversation=? ORDER BY turn ASC',
+            (request.scope, principal.subject, audience, request.conversation)).fetchall()
+        for entry in prior:
+            if json.loads(entry['crew_ids']) != slate and not con.execute(
+                    'SELECT 1 FROM pump_superseded_receipts WHERE ticket=?', (entry['ticket'],)).fetchone():
+                con.execute(
+                    'INSERT INTO pump_superseded_receipts VALUES (?,?,?,?)',
+                    (entry['ticket'], request.conversation, ticket, request.at.isoformat()))
+                superseded.append(entry['ticket'])
+    return {'conversation': request.conversation, 'turn': turn,
+            'superseded_receipts': list(superseded), 'crew_ids': list(slate)}
+
+
+def is_superseded(con, ticket):
+    return con.execute(
+        'SELECT 1 FROM pump_superseded_receipts WHERE ticket=?', (ticket,)).fetchone() is not None
+
+
+def thread_history(con, scope, principal, conversation):
+    if thread_signature(con, scope, principal, conversation) is None:
+        raise InputProblem('unknown_conversation', 'conversation')
+    audience = audience_signature(principal.groups)
+    rows = con.execute(
+        'SELECT * FROM pump_call_threads WHERE scope=? AND subject=? AND audience=? AND conversation=? '
+        'ORDER BY turn ASC',
+        (scope, principal.subject, audience, conversation)).fetchall()
+    entries = []
+    for row in rows:
+        ticket = row['ticket']
+        handover = con.execute(
+            'SELECT pump_choice, checked_at FROM pump_duty_acceptance WHERE origin=? ORDER BY checked_at',
+            (ticket,)).fetchall()
+        entries.append({
+            'turn': row['turn'],
+            'receipt': ticket,
+            'action': row['action'],
+            'dispatch_crews': json.loads(row['crew_ids']),
+            'superseded': is_superseded(con, ticket),
+            'confirmations': [dict(item) for item in handover],
+            'as_of': row['created'],
+        })
+    return {'conversation': conversation, 'district': scope, 'turns': len(entries), 'readback': entries}

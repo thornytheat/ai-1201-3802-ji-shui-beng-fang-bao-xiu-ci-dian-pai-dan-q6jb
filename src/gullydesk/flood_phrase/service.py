@@ -1,6 +1,35 @@
 from datetime import datetime, timezone
 from dataclasses import replace
-from .contracts import InputProblem, Request, checked_facts, instant, key, tokenize
+from .contracts import InputProblem, Request, Term, checked_facts, instant, key, tokenize
+
+
+def encode_terms(terms):
+    return [{'value': term.value, 'start': term.start, 'end': term.end,
+             'excluded': term.excluded} for term in terms]
+
+
+def decode_terms(rows):
+    return tuple(Term(str(row['value']), int(row['start']), int(row['end']),
+                      bool(row.get('excluded', False))) for row in rows)
+
+
+def merge_facts(earlier, latest):
+    merged = dict(earlier)
+    merged.update(latest)
+    return merged
+
+
+def thread_request(current, prior_terms, prior_facts):
+    """Fold a follow-up message onto the confirmed context from the same call.
+
+    Earlier location terms are inherited (their ``!``/``-`` exclusions are
+    dropped at inheritance time), and previously confirmed facts remain in
+    force unless the supplementary report overrides them.
+    """
+    inherited = tuple(term for term in prior_terms if not term.excluded)
+    terms = (*inherited, *current.terms)
+    facts = merge_facts(prior_facts, current.facts)
+    return replace(current, terms=terms, facts=facts)
 
 
 def parse(payload, fields, *, clock=None):

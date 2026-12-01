@@ -52,6 +52,11 @@ def arguments():
     activity.add_argument('--scope', required=True)
     activity.add_argument('--subject', required=True)
     activity.add_argument('--groups', default='')
+    thread = sub.add_parser('thread', help='回读同一通来电的补报派单和签收结果')
+    thread.add_argument('--conversation', required=True)
+    thread.add_argument('--scope', required=True)
+    thread.add_argument('--subject', required=True)
+    thread.add_argument('--groups', default='')
 
     accept = sub.add_parser('confirm-gate', help='值守车辆交接')
     accept.add_argument('--ticket', required=True)
@@ -87,6 +92,9 @@ def execute(args):
         return desk.receipt(args.ticket, args.scope, subject_for(args))
     if op == 'activity':
         return desk.activity(args.scope, subject_for(args))
+
+    if op == 'thread':
+        return desk.thread(args.scope, args.conversation, subject_for(args))
 
     if op == 'confirm-gate':
         return desk.handover(args.ticket, args.scope, {'choice':args.choice}, subject_for(args))
